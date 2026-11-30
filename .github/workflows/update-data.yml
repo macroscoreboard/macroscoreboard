@@ -33,6 +33,7 @@ jobs:
         with:
           commit_message: 'chore: nightly data update'
           file_pattern: 'web/public/data.json'
+          commit_author: 'macroscoreboard <macroscoreboard@users.noreply.github.com>'
 
   deploy:
     needs: update-data
