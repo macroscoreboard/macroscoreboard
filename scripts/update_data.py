@@ -35,6 +35,7 @@ ASSETS = {
         ("stooq", "xauusd"),
     ]),
     "BTC": ("Bitcoin", "commodity", [("yfinance", "BTC-USD"), ("stooq", "btcusd")]),
+    "ETH": ("Ethereum", "commodity", [("yfinance", "ETH-USD"), ("stooq", "ethusd")]),
     "MSTR": ("MicroStrategy Inc.", "stock", [("yfinance", "MSTR"), ("stooq", "mstr.us")]),
     "TNX": ("US 10Y Treasury Yield", "bond", [("yfinance", "^TNX"), ("stooq", "10usy.b")]),
     "TLT": ("iShares 20+Y Treasury ETF", "bond", [("yfinance", "TLT"), ("stooq", "tlt.us")]),
@@ -242,14 +243,21 @@ def score_prediction(p: dict, prices: list[dict]) -> dict:
     result["status"] = "pending" if pending else "scored"
     result["ongoing"] = ongoing
 
-    # direction component: at eval, or best across passed checkpoints
+    # direction component: at eval, or best across passed checkpoints.
+    # CPI (price level) is scored as cumulative excess over the 2%/yr target
+    # path — raw direction is meaningless for a near-monotonic index.
+    is_cpi = p["asset_symbol"] == "CPI"
+
     def dir_at(d: date) -> tuple[float, float]:
         c = closes[snap(d.isoformat())]
-        r = (c / p0 - 1.0) * (1 if p["sentiment"] == "bull" else -1)
-        return r, c
+        r = c / p0 - 1.0
+        if is_cpi:
+            yrs = (d - start_d).days / 365.25
+            r -= 1.02 ** yrs - 1.0
+        return r * (1 if p["sentiment"] == "bull" else -1), c
 
     eval_eff = min(eval_d, today)
-    scale = 0.25 if term == "short" else 0.50
+    scale = 0.20 if is_cpi else (0.25 if term == "short" else 0.50)
     if ongoing and not pending:
         passed = [c for c in checkpoints if c <= today]
         cp_detail = []
@@ -412,7 +420,11 @@ def main() -> None:
                         help="discard stored prices for these symbols and refetch full history")
     parser.add_argument("--predictions-only", action="store_true",
                         help="skip price fetching; re-merge predictions.csv and rescore (fast)")
+    parser.add_argument("--only", metavar="SYMBOL",
+                        help="backfill only this asset; reuse stored prices for the rest")
     args = parser.parse_args()
+    if args.only and args.only not in ASSETS:
+        parser.error(f"--only: unknown symbol {args.only!r}")
 
     existing: dict = {}
     if OUT_PATH.exists():
@@ -422,15 +434,26 @@ def main() -> None:
 
     if args.predictions_only:
         assets = existing["assets"]
-        prices = existing["prices"]
+        prices = {}
+        for a in assets:
+            f = OUT_PATH.parent / "prices" / f"{a['symbol']}.json"
+            if f.exists():
+                prices[a["symbol"]] = json.loads(f.read_text())
     else:
         assets, prices = [], {}
         for asset_id, (symbol, (name, atype, _)) in enumerate(ASSETS.items(), start=1):
             assets.append({"id": asset_id, "symbol": symbol, "name": name, "type": atype})
+            if args.only and symbol != args.only:
+                f = OUT_PATH.parent / "prices" / f"{symbol}.json"
+                if f.exists():
+                    prices[symbol] = json.loads(f.read_text())
+                else:
+                    prices[symbol] = existing.get("prices", {}).get(symbol, [])
+                continue
             prices[symbol] = get_prices(
                 symbol,
                 existing.get("prices", {}).get(symbol, []),
-                refresh=symbol in args.refresh,
+                refresh=bool(args.only) or symbol in args.refresh,
             )
 
     # Extend BTC history beyond yfinance's 2014 start (blockchain.info, from 2009).
@@ -470,13 +493,20 @@ def main() -> None:
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "assets": assets,
         "commentators": commentators,
-        "prices": prices,
         "predictions": predictions,
     }
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(out))
+
+    # Per-asset price files keep first page load small and git diffs narrow
+    prices_dir = OUT_PATH.parent / "prices"
+    prices_dir.mkdir(exist_ok=True)
+    for symbol, rows in prices.items():
+        (prices_dir / f"{symbol}.json").write_text(json.dumps(rows))
+
     total = sum(len(v) for v in prices.values())
-    print(f"wrote {OUT_PATH} ({total} price rows, {len(predictions)} predictions)")
+    print(f"wrote {OUT_PATH} + {len(prices)} files in {prices_dir} "
+          f"({total} price rows, {len(predictions)} predictions)")
 
 
 if __name__ == "__main__":

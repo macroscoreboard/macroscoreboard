@@ -196,8 +196,19 @@ def write_sitemap(urls: list[str]) -> None:
     )
 
 
+def load_prices(d: dict) -> dict:
+    """Per-asset price series from public/prices/<SYMBOL>.json."""
+    out = {}
+    for a in d["assets"]:
+        f = OUT / "prices" / f"{a['symbol']}.json"
+        if f.exists():
+            out[a["symbol"]] = json.loads(f.read_text())
+    return out
+
+
 def main() -> None:
     d = json.loads(DATA.read_text())
+    d = {**d, "prices": load_prices(d)}
     urls = prediction_pages(d) + commentator_pages(d) + [leaderboard_page(d)]
     write_sitemap(urls)
     print(f"generated {len(urls)} pages + sitemap ({len(urls) + 1} urls)")

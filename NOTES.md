@@ -2,6 +2,25 @@
 
 Project context lives here and in DESIGN.md only; not in assistant global memory.
 
+## Resume after reboot / new session
+
+1. `load DESIGN.md` (user) — design + status section. This file = ops + conventions.
+2. State: deployed at https://macroscoreboard.com; repo github.com/macroscoreboard/macroscoreboard
+   (org-owned; user is a PRIVATE member; commits use neutral identity
+   `macroscoreboard <macroscoreboard@users.noreply.github.com>` via repo-local git config).
+3. Data: `web/public/data.json` = manifest (assets/commentators/scored predictions, ~68KB);
+   `web/public/prices/<SYM>.json` = per-asset bars. Regenerate via `update_data.py`
+   (`--predictions-only` for CSV-only changes). Pages via `build_pages.py`.
+4. Deploy: push to main → Action (~1min) builds + deploys. Bot commits weekly price
+   top-ups (Sundays 06:00 UTC) — always `git pull --rebase` before pushing.
+   `deploy-pages` flake: "No artifacts named github-pages" → `gh run rerun <id> --failed`.
+5. **Push cadence: iterate locally; push only when user says it's important.**
+6. Transcripts: `~/youtube-transcripts/` (yt-dlp recipe below; run from user's WSL
+   terminal — agent sandbox stalls on YouTube).
+7. Open ideas not yet done: vol-normalized direction scale (DXY/TLT cluster ~50);
+   range/neutral-call scoring (in-band test); conditional-call entry (score from
+   condition date); alpha vs buy-and-hold metric; phase-2 backend/LLM prefill.
+
 ## Fetching YouTube transcripts (verified 2026-11-28, this WSL box)
 
 Transcripts live in `~/youtube-transcripts/` (`.en.vtt` + cleaned `.txt` pairs).
@@ -31,6 +50,8 @@ cd ~/youtube-transcripts && yt-dlp --cookies /mnt/c/Users/visampath/Downloads/ww
 ## Data-entry conventions
 
 - X/Twitter dates come from the snowflake ID: `(id >> 22) + 1288834974657` ms (UTC).
+- Inflation claims: rate/dis​inflation ("inflation is cooling/falling") → INFL;
+  level claims ("prices will rise/fall", "no inflation") → CPI (scored vs 2%/yr path).
 - Index levels → ETF targets: SPX→SPY ÷10, NDX→QQQ ÷~41 (compute live ratio).
 - Yields vs bonds: explicit yield-level calls → TNX (plain percent units, NOT ×10);
   bond direction calls → TLT (bull = prices up). Ratio sentiment follows numerator.

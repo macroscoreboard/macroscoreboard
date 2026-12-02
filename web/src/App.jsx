@@ -12,6 +12,18 @@ export default function App() {
   const [focusDate, setFocusDate] = useState(null);
   const [popupCommentator, setPopupCommentator] = useState(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [priceCache, setPriceCache] = useState({}); // symbol -> rows
+
+  useEffect(() => {
+    if (!symbol || priceCache[symbol]) return;
+    fetch(`prices/${symbol}.json`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`prices/${symbol}.json: HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((rows) => setPriceCache((c) => ({ ...c, [symbol]: rows })))
+      .catch(setError);
+  }, [symbol, priceCache]);
 
   useEffect(() => {
     fetch('data.json')
@@ -153,7 +165,7 @@ export default function App() {
             ))}
           </aside>
         )}
-        <Chart prices={data.prices[symbol] ?? []} predictions={predictions} symbol={symbol} focusDate={focusDate} />
+        <Chart prices={priceCache[symbol] ?? []} predictions={predictions} symbol={symbol} focusDate={focusDate} />
       </div>
       {popupCommentator && (
         <div className="modal-overlay" onClick={() => setPopupCommentator(null)}>

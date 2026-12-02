@@ -32,7 +32,7 @@ jobs:
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
           commit_message: 'chore: nightly data update'
-          file_pattern: 'web/public/data.json'
+          file_pattern: 'web/public/data.json web/public/prices'
           commit_author: 'macroscoreboard <macroscoreboard@users.noreply.github.com>'
 
   deploy:
