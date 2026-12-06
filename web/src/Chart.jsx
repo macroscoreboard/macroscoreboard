@@ -1,12 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createChart } from 'lightweight-charts';
 
-const SENTIMENT_STYLE = {
-  bull: { shape: 'arrowUp', position: 'belowBar' },
-  bear: { shape: 'arrowDown', position: 'aboveBar' },
-  neutral: { shape: 'circle', position: 'belowBar' },
-};
-
 // Light = short/medium-term horizon (<=12 months), dark = long-term (>12 months).
 const TERM_COLORS = {
   bull: { short: '#5eead4', long: '#0f766e' },
@@ -68,21 +62,31 @@ export default function Chart({ prices, predictions, symbol, focusDate }) {
   const snappedRef = useRef([]); // predictions with barDate snapped to nearest trading day
   const pricesRef = useRef(prices);
   pricesRef.current = prices;
-  const zoomTierRef = useRef([14, 2]); // [fontSize, markerSize]
+  const barsByDateRef = useRef(new Map());
+  const zoomTierRef = useRef([11, 10]); // [fontSize, circle radius px]
 
-  const applyMarkers = () => {
+  const [markers, setMarkers] = useState([]); // {id, x, y, above, r, fontSize, p}
+  const [pinned, setPinned] = useState(null); // {key, x, y, above, preds[]}
+
+  // Markers are HTML overlay circles with the score embedded, so positions
+  // must be recomputed whenever the visible range or data changes.
+  const updateMarkers = () => {
+    const ts = chartRef.current?.timeScale();
     const series = seriesRef.current;
-    if (!series) return;
-    series.setMarkers(
-      snappedRef.current.map((p) => ({
-        time: p.barDate,
-        position: SENTIMENT_STYLE[p.sentiment]?.position ?? 'belowBar',
-        color: colorOf(p),
-        shape: SENTIMENT_STYLE[p.sentiment]?.shape ?? 'circle',
-        size: zoomTierRef.current[1],
-        text: p.commentator,
-      })),
-    );
+    if (!ts || !series) return;
+    const [fontSize, r] = zoomTierRef.current;
+    const out = [];
+    for (const p of snappedRef.current) {
+      const x = ts.timeToCoordinate(p.barDate);
+      if (x == null) continue; // outside visible range
+      const bar = barsByDateRef.current.get(p.barDate);
+      if (!bar) continue;
+      const above = p.sentiment === 'bear'; // bears above the bar, bulls below
+      const y0 = series.priceToCoordinate(above ? bar.high : bar.low);
+      if (y0 == null) continue;
+      out.push({ id: p.id, x, y: above ? y0 - r - 6 : y0 + r + 6, above, r, fontSize, p });
+    }
+    setMarkers(out);
   };
 
   // fitContent() ignores rightOffset; fit via logical range with a right margin.
@@ -91,23 +95,6 @@ export default function Chart({ prices, predictions, symbol, focusDate }) {
     const n = pricesRef.current.length;
     if (!ts || !n) return;
     ts.setVisibleLogicalRange({ from: 0, to: n - 1 + Math.round(n * 0.025) });
-  };
-
-  const [hover, setHover] = useState(null); // {x, y, above, preds[]}
-  const [tooltipHover, setTooltipHover] = useState(false);
-  const tooltipHoverRef = useRef(false);
-  const lastHoverRef = useRef(null);
-  const hideTimer = useRef(null);
-  if (hover) lastHoverRef.current = hover;
-
-  const scheduleHide = () => {
-    clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => {
-      if (tooltipHoverRef.current) return; // cursor on the box: never hide
-      setHover(null);
-      setTooltipHover(false);
-      lastHoverRef.current = null;
-    }, 1500);
   };
 
   useEffect(() => {
@@ -125,50 +112,25 @@ export default function Chart({ prices, predictions, symbol, focusDate }) {
       borderVisible: false,
     });
 
-    // Scale marker text/size with zoom: big at 6M, compact at Max.
+    // Scale circle size with zoom: big at 6M, compact at Max.
     const applyZoomTier = () => {
       const range = chart.timeScale().getVisibleRange();
       if (!range) return;
       const days = (new Date(range.to) - new Date(range.from)) / 864e5;
-      const tier = days <= 400 ? [16, 3] : days <= 1600 ? [14, 2] : days <= 4000 ? [12, 1] : [11, 1];
+      const tier = days <= 400 ? [13, 12] : days <= 1600 ? [11, 10] : days <= 4000 ? [9, 8] : [8, 6];
       if (String(tier) === String(zoomTierRef.current)) return;
       zoomTierRef.current = tier;
-      chart.applyOptions({ layout: { fontSize: tier[0] } });
-      applyMarkers();
+      updateMarkers();
     };
     chart.timeScale().subscribeVisibleTimeRangeChange(applyZoomTier);
 
-    chart.subscribeCrosshairMove((param) => {
-      if (!param.point) {
-        scheduleHide();
-        return;
-      }
-      // Hit-test by pixel distance to the nearest marker, so hovering
-      // works at any zoom level.
-      const ts = chart.timeScale();
-      let best = null;
-      let bestDist = 25; // px
-      for (const p of snappedRef.current) {
-        const c = ts.timeToCoordinate(p.barDate);
-        if (c == null) continue;
-        const d = Math.abs(c - param.point.x);
-        if (d < bestDist) { bestDist = d; best = p; }
-      }
-      if (!best) {
-        scheduleHide();
-        return;
-      }
-      // Anchor the tooltip to the marker, not the cursor, and include
-      // every prediction sharing that bar.
-      const mx = ts.timeToCoordinate(best.barDate);
-      const bar = pricesRef.current.find((b) => b.date === best.barDate);
-      const above = best.sentiment === 'bear'; // bear markers sit above the bar
-      const price = bar ? (above ? bar.high : bar.low) : null;
-      const my = price != null ? series.priceToCoordinate(price) : null;
-      const preds = snappedRef.current.filter((p) => p.barDate === best.barDate);
-      clearTimeout(hideTimer.current);
-      setHover({ x: mx ?? param.point.x, y: my ?? param.point.y, above, preds });
+    // Reposition overlay markers on pan/zoom; rAF lets the price scale settle.
+    chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+      requestAnimationFrame(updateMarkers);
     });
+
+    // Click outside a marker dismisses a pinned quote.
+    chart.subscribeClick(() => setPinned(null));
 
     const resize = new ResizeObserver(([entry]) => {
       chart.applyOptions({
@@ -204,8 +166,9 @@ export default function Chart({ prices, predictions, symbol, focusDate }) {
           .sort((a, b) => a.barDate.localeCompare(b.barDate)) // setMarkers requires time order
       : [];
     snappedRef.current = snapped;
-    applyMarkers();
+    barsByDateRef.current = new Map(prices.map((b) => [b.date, b]));
     fitWithMargin();
+    requestAnimationFrame(updateMarkers);
   }, [prices, predictions]);
 
   // Deep link: zoom to focusDate and open its prediction tooltip.
@@ -229,12 +192,14 @@ export default function Chart({ prices, predictions, symbol, focusDate }) {
     const price = bar ? (above ? bar.high : bar.low) : null;
     const y = price != null ? seriesRef.current.priceToCoordinate(price) : null;
     if (x != null) {
-      clearTimeout(hideTimer.current);
-      setHover({ x, y: y ?? 100, above, preds });
+      setPinned({
+        key: preds.length === 1 ? String(preds[0].id) : barDate,
+        x, y: y ?? 100, above, preds,
+      });
     }
   }, [focusDate, prices]);
 
-  const shown = hover ?? (tooltipHover ? lastHoverRef.current : null);
+  const shown = pinned;
 
   const RANGES = [['6M', 6], ['1Y', 12], ['3Y', 36], ['5Y', 60], ['10Y', 120], ['Max', null]];
   const setRange = (months) => {
@@ -259,6 +224,31 @@ export default function Chart({ prices, predictions, symbol, focusDate }) {
           <button key={label} onClick={() => setRange(months)}>{label}</button>
         ))}
       </div>
+      {markers.map((m) => (
+        <button
+          key={m.id}
+          className={`marker-dot${pinned?.key === String(m.id) ? ' pinned' : ''}`}
+          style={{ left: m.x - m.r, top: m.y, fontSize: m.fontSize }}
+          title={`${m.p.commentator} · ${m.p.date} — click for quote`}
+          onClick={(e) => {
+            e.stopPropagation();
+            const key = String(m.id);
+            setPinned((cur) => (cur?.key === key ? null
+              : { key, x: m.x, y: m.y, above: m.above, preds: [m.p] }));
+          }}
+        >
+          <span
+            className="dot"
+            style={{
+              width: m.r * 2, height: m.r * 2, fontSize: m.fontSize,
+              background: colorOf(m.p), color: badgeTextOf(m.p),
+            }}
+          >
+            {m.p.score != null ? Math.round(m.p.score) : '·'}
+          </span>
+          <span className="marker-label">{m.p.commentator}</span>
+        </button>
+      ))}
       {shown && (
         <div
           className={`chart-tooltip${shown.above ? ' above' : ''}`}
@@ -267,17 +257,14 @@ export default function Chart({ prices, predictions, symbol, focusDate }) {
             top: shown.above ? undefined : shown.y + 24,
             bottom: shown.above ? (containerRef.current?.clientHeight ?? 500) - shown.y + 24 : undefined,
           }}
-          onMouseEnter={() => {
-            clearTimeout(hideTimer.current);
-            tooltipHoverRef.current = true;
-            setTooltipHover(true);
-          }}
-          onMouseLeave={() => {
-            tooltipHoverRef.current = false;
-            setTooltipHover(false);
-            scheduleHide();
-          }}
         >
+          <button
+            className="tt-close"
+            title="Dismiss"
+            onClick={() => setPinned(null)}
+          >
+            ✕
+          </button>
           {shown.preds.map((p, i) => (
             <div key={p.id} className={i > 0 ? 'tt-sep' : undefined}>
               <div>

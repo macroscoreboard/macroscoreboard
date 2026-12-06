@@ -69,6 +69,10 @@ cd ~/youtube-transcripts && yt-dlp --cookies /mnt/c/Users/visampath/Downloads/ww
 - Edit `data/predictions.csv`, then `python3 scripts/update_data.py --predictions-only`
   (re-merge + rescore against stored prices, ~1s — no fetching).
 - Full run (`update_data.py` bare) only for price top-ups / new assets (~2min).
+- New asset: add to `ASSETS` in update_data.py, then `update_data.py --only SYMBOL`
+  (backfills just that asset, reuses stored prices — avoids the flaky CPI/BLS
+  IPv6 stall on this box: urllib connect to api.bls.gov hangs in SYN_SENT for
+  minutes; curl succeeds via Happy Eyeballs).
 - `--refresh SYMBOL` discards stored prices and re-backfills (e.g. after adding
   FRED_API_KEY for GOLD's 1968+ history).
 - Verbatim quotes for YouTube sources: pull transcript per above, copy exact words

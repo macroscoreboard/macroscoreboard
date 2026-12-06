@@ -55,12 +55,13 @@ export default function App() {
     );
   }, [data, symbol, sentiments, commentators]);
 
-  // Per-commentator stats: mean of final scores, plus pending count.
+  // Per-commentator stats for the selected asset: mean of final scores,
+  // plus pending count.
   const stats = useMemo(() => {
     if (!data) return {};
     const by = {};
     for (const p of data.predictions) {
-      if (p.score == null) continue;
+      if (p.asset_symbol !== symbol || p.score == null) continue;
       const e = (by[p.commentator] ??= { scored: [], pending: 0 });
       p.status === 'pending' ? e.pending++ : e.scored.push(p.score);
     }
@@ -73,7 +74,7 @@ export default function App() {
       };
     }
     return out;
-  }, [data]);
+  }, [data, symbol]);
 
   const scoreColor = (s) => (s == null ? '#4b5563' : s < 40 ? '#f87171' : s <= 70 ? '#fde047' : '#4ade80');
 
@@ -132,7 +133,7 @@ export default function App() {
         {panelOpen && (
           <aside className="analyst-panel">
             <div className="analyst-header">
-              <span>Commentators</span>
+              <span>Commentators · {symbol}</span>
               <span>
                 <button onClick={() => setCommentators(new Set(data.commentators.map((c) => c.name)))}>all</button>
                 <button onClick={() => setCommentators(new Set())}>none</button>
