@@ -137,11 +137,34 @@ def fetch_bls(series: str, start: date | None) -> pd.DataFrame:
 
 FETCHERS.update(yfinance=fetch_yfinance, stooq=fetch_stooq, fred=fetch_fred, bls=fetch_bls)
 
+
+def fetch_tlt_total_return() -> list[dict]:
+    """TLT dividend+split-adjusted OHLC (yfinance auto_adjust).
+
+    Refetched whole each run: yfinance restates past adjusted prices when a
+    new dividend is paid, so an incremental top-up would mix adjustment bases.
+    Internal series (prices/TLT_TR.json) used only as the GOLDTLT denominator;
+    the TLT chart keeps raw market prices.
+    """
+    import yfinance as yf
+
+    df = yf.download("TLT", progress=False, auto_adjust=True, period="max")
+    if df.empty:
+        raise RuntimeError("yfinance returned no adjusted data")
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    return [
+        {"date": idx.date().isoformat(), "open": round(float(r.Open), 4),
+         "high": round(float(r.High), 4), "low": round(float(r.Low), 4),
+         "close": round(float(r.Close), 4)}
+        for idx, r in df.iterrows() if pd.notna(r.Close)
+    ]
+
 # Derived ratio assets: symbol -> (name, numerator, denominator)
 RATIO_ASSETS = {
     "SPYGOLD": ("SPY / Gold (ratio)", "SPY", "GOLD"),
     "BTCGOLD": ("BTC / Gold (ratio)", "BTC", "GOLD"),
-    "GOLDTLT": ("Gold / TLT (ratio)", "GOLD", "TLT"),
+    "GOLDTLT": ("Gold / TLT, total return (ratio)", "GOLD", "TLT_TR"),
 }
 
 # Derived year-over-year % change assets: symbol -> (name, source symbol)
@@ -467,6 +490,23 @@ def main() -> None:
                 print(f"  BTC: extended {len(early)} rows back to {early[0]['date']} (blockchain.info)")
         except Exception as e:  # noqa: BLE001 - extension is best-effort
             print(f"  BTC: blockchain.info extension failed ({e})", file=sys.stderr)
+
+    # TLT total-return series for the GOLDTLT ratio denominator.
+    if not args.predictions_only:
+        try:
+            prices["TLT_TR"] = fetch_tlt_total_return()
+            print(f"  TLT_TR: {len(prices['TLT_TR'])} adjusted rows (dividends reinvested)")
+        except Exception as e:  # noqa: BLE001 - fall back to stored series
+            f = OUT_PATH.parent / "prices" / "TLT_TR.json"
+            if f.exists():
+                prices["TLT_TR"] = json.loads(f.read_text())
+                print(f"  TLT_TR: fetch failed ({e}); using stored series", file=sys.stderr)
+            else:
+                print(f"  TLT_TR: fetch failed ({e}); GOLDTLT skipped", file=sys.stderr)
+        if prices.get("TLT_TR"):
+            assets.append({"id": len(assets) + 1, "symbol": "TLT_TR",
+                           "name": "TLT Total Return (dividends reinvested)",
+                           "type": "bond"})
 
     for symbol, (name, num, den) in RATIO_ASSETS.items():
         if not args.predictions_only and prices.get(num) and prices.get(den):

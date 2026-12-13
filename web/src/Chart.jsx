@@ -86,6 +86,27 @@ export default function Chart({ prices, predictions, symbol, focusDate }) {
       if (y0 == null) continue;
       out.push({ id: p.id, x, y: above ? y0 - r - 6 : y0 + r + 6, above, r, fontSize, p });
     }
+    // Markers on the same or nearby bars (a prediction date can snap onto an
+    // adjacent bar's date) overlap at tight zooms, hiding scores behind each
+    // other. Fan colliding dot+label boxes away from their bar until clear.
+    const h = containerRef.current?.clientHeight ?? 500;
+    const placed = [];
+    for (const m of out.sort((a, b) => a.x - b.x || a.y - b.y)) {
+      const rowH = Math.max(m.r * 2 + 4, m.fontSize * 1.6) + 4;
+      const boxOf = (y) => ({
+        left: m.x - m.r - 2,
+        right: m.x + m.r + 4 + m.p.commentator.length * m.fontSize * 0.62,
+        top: y - rowH / 2,
+        bottom: y + rowH / 2,
+      });
+      let box = boxOf(m.y);
+      for (let i = 0; i < 60 && placed.some((b) =>
+        box.left < b.right && b.left < box.right && box.top < b.bottom && b.top < box.bottom); i++) {
+        m.y = Math.min(Math.max(m.y + (m.above ? -rowH : rowH), rowH / 2), h - rowH / 2);
+        box = boxOf(m.y);
+      }
+      placed.push(box);
+    }
     setMarkers(out);
   };
 
@@ -200,6 +221,12 @@ export default function Chart({ prices, predictions, symbol, focusDate }) {
   }, [focusDate, prices]);
 
   const shown = pinned;
+  // Keep the tooltip on-chart: flip it above the marker when there is more
+  // room above than below, and cap its height as a backstop.
+  const chartH = containerRef.current?.clientHeight ?? 500;
+  const roomAbove = shown ? shown.y - 24 : 0;
+  const roomBelow = shown ? chartH - shown.y - 24 : 0;
+  const ttAbove = shown && (shown.above || (roomBelow < 220 && roomAbove > roomBelow));
 
   const RANGES = [['6M', 6], ['1Y', 12], ['3Y', 36], ['5Y', 60], ['10Y', 120], ['Max', null]];
   const setRange = (months) => {
@@ -251,11 +278,13 @@ export default function Chart({ prices, predictions, symbol, focusDate }) {
       ))}
       {shown && (
         <div
-          className={`chart-tooltip${shown.above ? ' above' : ''}`}
+          className={`chart-tooltip${ttAbove ? ' above' : ''}`}
           style={{
             left: Math.max(8, Math.min(shown.x + 14, (containerRef.current?.clientWidth ?? 700) - 350)),
-            top: shown.above ? undefined : shown.y + 24,
-            bottom: shown.above ? (containerRef.current?.clientHeight ?? 500) - shown.y + 24 : undefined,
+            top: ttAbove ? undefined : shown.y + 24,
+            bottom: ttAbove ? chartH - shown.y + 24 : undefined,
+            maxHeight: (ttAbove ? roomAbove : roomBelow) - 12,
+            overflowY: 'auto',
           }}
         >
           <button

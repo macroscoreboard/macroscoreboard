@@ -14,6 +14,9 @@ Project context lives here and in DESIGN.md only; not in assistant global memory
 4. Deploy: push to main → Action (~1min) builds + deploys. Bot commits weekly price
    top-ups (Sundays 06:00 UTC) — always `git pull --rebase` before pushing.
    `deploy-pages` flake: "No artifacts named github-pages" → `gh run rerun <id> --failed`.
+   If a rerun then fails with "Multiple artifacts named github-pages": delete the stale
+   artifacts (`gh api repos/.../actions/runs/<id>/artifacts` → DELETE each), then
+   `gh workflow run "Update data & deploy" --ref main` for a clean dispatch.
 5. **Push cadence: iterate locally; push only when user says it's important.**
 6. Transcripts: `~/youtube-transcripts/` (yt-dlp recipe below; run from user's WSL
    terminal — agent sandbox stalls on YouTube).
@@ -55,6 +58,10 @@ cd ~/youtube-transcripts && yt-dlp --cookies /mnt/c/Users/visampath/Downloads/ww
 - Index levels → ETF targets: SPX→SPY ÷10, NDX→QQQ ÷~41 (compute live ratio).
 - Yields vs bonds: explicit yield-level calls → TNX (plain percent units, NOT ×10);
   bond direction calls → TLT (bull = prices up). Ratio sentiment follows numerator.
+- TLT vs TLT_TR: price/duration/yield-level calls → TLT (raw price). Only explicit
+  "hold bonds for income/total return" calls → TLT_TR (dividends reinvested).
+  Never copy one call onto both (double-counts on the leaderboard; TR carry would
+  hand long-term bulls a free hit). GOLDTLT ratio uses TLT_TR as denominator.
 - `[AI summary]` / `[video title]` prefixes mark non-verbatim quote_text.
 - `horizon_text` is verbatim timeframe language; rhetorical phrases ("days are
   numbered") don't belong there (they trip the short-term keyword rule).

@@ -12,6 +12,8 @@ Run after update_data.py:  python3 scripts/build_pages.py
 import html
 import json
 import re
+import textwrap
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -59,7 +61,13 @@ def score_html(p: dict) -> str:
     return f'<span class="score {cls}">{s:.0f}/100</span> <span class="meta">({esc(p.get("status"))})</span>'
 
 
-def page(title: str, description: str, canonical: str, body: str) -> str:
+def page(title: str, description: str, canonical: str, body: str,
+         image: str | None = None) -> str:
+    card = "summary_large_image" if image else "summary"
+    image_meta = (f'<meta property="og:image" content="{esc(image)}">\n'
+                  f'<meta property="og:image:width" content="1200">\n'
+                  f'<meta property="og:image:height" content="630">\n'
+                  f'<meta name="twitter:image" content="{esc(image)}">\n') if image else ""
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -72,7 +80,7 @@ def page(title: str, description: str, canonical: str, body: str) -> str:
 <meta property="og:title" content="{esc(title)}">
 <meta property="og:description" content="{esc(description)}">
 <meta property="og:url" content="{esc(canonical)}">
-<meta name="twitter:card" content="summary">
+{image_meta}<meta name="twitter:card" content="{card}">
 <style>{CSS}</style>
 </head>
 <body><main>
@@ -83,6 +91,62 @@ subsequent prices. Samples are curated, not complete records. Quotes are short e
 links for commentary/accountability purposes. Corrections via the feedback link on the main site.</div>
 </main></body></html>
 """
+
+
+def render_og_image(slug: str, p: dict, series: list[dict]) -> str | None:
+    """Pre-render a 1200x630 preview card (price chart + marker + quote) for
+    X/Twitter and other OG consumers. The live chart is client-side canvas,
+    which crawlers can't see. Returns the absolute image URL, or None."""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        import matplotlib.dates as mdates
+    except ImportError:
+        return None  # matplotlib optional: cards degrade to text-only summary
+    if not series:
+        return None
+    dates = [datetime.strptime(r["date"], "%Y-%m-%d") for r in series]
+    closes = [r["close"] for r in series]
+    pred_dt = datetime.strptime(p["date"], "%Y-%m-%d")
+    i0 = next((i for i, dt in enumerate(dates) if dt >= pred_dt), None)
+    if i0 is None:
+        i0 = len(dates) - 1  # prediction newer than last price: mark latest bar
+    span = len(dates) - 1 - i0
+    start = max(0, i0 - max(30, span // 4))
+    dates, closes = dates[start:], closes[start:]
+
+    color = {"bull": "#4ade80", "bear": "#f87171"}.get(p["sentiment"], "#9ca3af")
+    fig, ax = plt.subplots(figsize=(12, 6.3), dpi=100)
+    fig.patch.set_facecolor("#131722")
+    ax.set_facecolor("#131722")
+    ax.plot(dates, closes, color="#60a5fa", lw=1.6)
+    ax.axvline(dates[i0 - start], color=color, lw=1, alpha=0.7)
+    ax.plot([dates[i0 - start]], [closes[i0 - start]], "o", color=color, ms=9,
+            mec="#131722", mew=1.5)
+    ax.grid(color="#2a2e39", lw=0.6, alpha=0.7)
+    for spine in ax.spines.values():
+        spine.set_color("#2a2e39")
+    ax.tick_params(colors="#8a91a3", labelsize=11)
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:,.4g}")
+    title = f"{p['commentator']} on {p['asset_symbol']} ({p['date']}): {p['sentiment'].upper()}"
+    if p.get("score") is not None:
+        status = "pending" if p.get("status") == "pending" else p.get("status", "")
+        title += f"   —   score {p['score']:.0f}/100 {status}".rstrip()
+    ax.set_title(title, color="#d1d4dc", fontsize=17, loc="left", pad=30)
+    quote = textwrap.shorten(p["quote_text"], width=220, placeholder=" …")
+    fig.text(0.055, 0.045, textwrap.fill(f'"{quote}"', 95),
+             color="#8a91a3", fontsize=11.5, style="italic")
+    fig.text(0.945, 0.045, "macroscoreboard.com", color="#4a5568",
+             fontsize=10, ha="right")
+    fig.tight_layout(rect=(0, 0.13, 1, 1))
+
+    path = OUT / "og" / f"{slug}.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return f"{BASE}/og/{slug}.png"
 
 
 def prediction_pages(d: dict) -> list[str]:
@@ -122,9 +186,10 @@ def prediction_pages(d: dict) -> list[str]:
 {outcome}
 <table>{table}</table>
 <p><a href="{chart}">View this prediction on the interactive chart →</a></p>"""
+        image = render_og_image(slug, p, series)
         path = OUT / "p" / slug / "index.html"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(page(title, desc, url, body))
+        path.write_text(page(title, desc, url, body, image))
         urls.append(url)
     return urls
 

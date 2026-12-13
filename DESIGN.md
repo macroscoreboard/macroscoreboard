@@ -42,8 +42,11 @@ over time** ("who was actually right").
 - Sources: `yfinance`/Yahoo (backfill), Stooq CSV fallback, Alpha Vantage free tier.
 - Also: **FRED** (GOLD London fix 1968+, needs `FRED_API_KEY`), **BLS public API**
   (CPI monthly, no key), **blockchain.info** (BTC history back to 2009).
-- Derived series in pipeline: ratios (SPY/GOLD, BTC/GOLD) and YoY transforms
-  (INFL = CPI YoY %). Ratio sentiment convention: bull = numerator outperforms.
+- Derived series in pipeline: ratios (SPY/GOLD, BTC/GOLD, GOLD/TLT) and YoY
+  transforms (INFL = CPI YoY %). Ratio sentiment convention: bull = numerator
+  outperforms. GOLD/TLT uses TLT **total return** (yfinance adjusted close,
+  dividends reinvested, internal `prices/TLT_TR.json`; the TLT chart itself
+  stays on raw market prices).
 - Backfill once per asset; nightly incremental top-up via cron / GitHub Action.
 - Browser never calls price APIs — reads local store only.
 
