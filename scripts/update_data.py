@@ -352,13 +352,19 @@ def compute_ratio(num: list[dict], den: list[dict]) -> list[dict]:
     rows = []
     for n in num:
         d = dmap.get(n["date"])
-        if not d or not d["close"]:
+        if not d or not d["close"] or not n["close"]:
             continue
+        d_open = d["open"] or d["close"]
+        d_high = d["high"] or d["close"]
+        d_low = d["low"] or d["close"]
+        n_open = n["open"] or n["close"]
+        n_high = n["high"] or n["close"]
+        n_low = n["low"] or n["close"]
         rows.append({
             "date": n["date"],
-            "open": round(n["open"] / d["open"], 6),
-            "high": round(n["high"] / d["low"], 6),
-            "low": round(n["low"] / d["high"], 6),
+            "open": round(n_open / d_open, 6),
+            "high": round(n_high / d_low, 6),
+            "low": round(n_low / d_high, 6),
             "close": round(n["close"] / d["close"], 6),
         })
     return rows
