@@ -244,6 +244,21 @@ export default function Chart({ prices, predictions, symbol, focusDate }) {
     ts.setVisibleLogicalRange({ from: fromIdx < 0 ? 0 : fromIdx, to: toIdx });
   };
 
+  const syncCrosshair = (e, fallbackDate) => {
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    const el = containerRef.current;
+    if (!chart || !series || !el) return;
+    const rect = el.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const price = series.coordinateToPrice(y);
+    const time = chart.timeScale().coordinateToTime(x) ?? fallbackDate;
+    if (price != null && time != null) {
+      chart.setCrosshairPosition(price, time, series);
+    }
+  };
+
   return (
     <div ref={containerRef} className="chart-wrap">
       <div className="range-bar">
@@ -257,6 +272,13 @@ export default function Chart({ prices, predictions, symbol, focusDate }) {
           className={`marker-dot${pinned?.key === String(m.id) ? ' pinned' : ''}`}
           style={{ left: m.x - m.r, top: m.y, fontSize: m.fontSize }}
           title={`${m.p.commentator} · ${m.p.date} — click for quote`}
+          onMouseEnter={(e) => syncCrosshair(e, m.p.barDate)}
+          onMouseMove={(e) => syncCrosshair(e, m.p.barDate)}
+          onMouseLeave={(e) => {
+            if (!containerRef.current?.contains(e.relatedTarget)) {
+              chartRef.current?.clearCrosshairPosition();
+            }
+          }}
           onClick={(e) => {
             e.stopPropagation();
             const key = String(m.id);
