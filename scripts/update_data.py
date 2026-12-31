@@ -370,11 +370,21 @@ def compute_ratio(num: list[dict], den: list[dict]) -> list[dict]:
     return rows
 
 
+def _fix_zero_ohlc(row: dict) -> dict:
+    """Replace 0/NaN open/high/low (incomplete yfinance futures bars) with close."""
+    c = row["close"]
+    if c:
+        for k in ("open", "high", "low"):
+            v = row[k]
+            if not v or (isinstance(v, float) and pd.isna(v)):
+                row[k] = c
+    return row
+
+
 def get_prices(symbol: str, existing: list[dict], refresh: bool) -> list[dict]:
     import time
     t0 = time.time()
-    if refresh:
-        existing = []
+    existing = [] if refresh else [_fix_zero_ohlc(dict(r)) for r in existing]
     last = date.fromisoformat(existing[-1]["date"]) if existing else None
     start = last + timedelta(days=1) if last else None
 
@@ -397,9 +407,11 @@ def get_prices(symbol: str, existing: list[dict], refresh: bool) -> list[dict]:
         raise RuntimeError(f"all price sources failed for {symbol}")
 
     rows = [
-        {"date": idx.date().isoformat(), "open": round(float(r.Open), 4),
-         "high": round(float(r.High), 4), "low": round(float(r.Low), 4),
-         "close": round(float(r.Close), 4)}
+        _fix_zero_ohlc({
+            "date": idx.date().isoformat(), "open": round(float(r.Open), 4),
+            "high": round(float(r.High), 4), "low": round(float(r.Low), 4),
+            "close": round(float(r.Close), 4),
+        })
         for idx, r in df.iterrows() if pd.notna(r.Close)
     ]
     merged = {r["date"]: r for r in existing}
