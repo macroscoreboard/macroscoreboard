@@ -117,6 +117,8 @@ def fetch_bls(series: str, start: date | None) -> pd.DataFrame:
         with urllib.request.urlopen(req, timeout=60) as resp:
             payload = json.load(resp)
         if payload.get("status") != "REQUEST_SUCCEEDED":
+            if rows and y0 >= date.today().year:
+                break  # BLS (US Eastern) hasn't rolled over to the new year yet
             raise RuntimeError(f"bls: {payload.get('message')}")
         for obs in payload["Results"]["series"][0]["data"]:
             if obs["period"] == "M13":  # annual average, skip
