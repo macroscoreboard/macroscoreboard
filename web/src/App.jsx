@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Chart from './Chart.jsx';
 import FeedbackModal from './FeedbackModal.jsx';
+import SubmitPredictionModal from './SubmitPredictionModal.jsx';
 
 export default function App() {
   const [data, setData] = useState(null);
@@ -12,6 +13,7 @@ export default function App() {
   const [focusDate, setFocusDate] = useState(null);
   const [popupCommentator, setPopupCommentator] = useState(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [submitOpen, setSubmitOpen] = useState(false);
   const [priceCache, setPriceCache] = useState({}); // symbol -> rows
 
   useEffect(() => {
@@ -100,7 +102,10 @@ export default function App() {
     <div className="app">
       <header>
         <h1>MacroScoreboard</h1>
-        <button className="feedback-btn" onClick={() => setFeedbackOpen(true)}>Feedback</button>
+        <div className="header-actions">
+          <button className="submit-pred-btn" onClick={() => setSubmitOpen(true)}>Submit Prediction</button>
+          <button className="feedback-btn" onClick={() => setFeedbackOpen(true)}>Feedback</button>
+        </div>
       </header>
       <div className="toolbar">
         <label>
@@ -210,6 +215,14 @@ export default function App() {
         </div>
       )}
       {feedbackOpen && <FeedbackModal onClose={() => setFeedbackOpen(false)} />}
+      {submitOpen && (
+        <SubmitPredictionModal
+          onClose={() => setSubmitOpen(false)}
+          assets={data.assets}
+          commentators={data.commentators}
+          defaultAsset={symbol}
+        />
+      )}
     </div>
   );
 }

@@ -17,6 +17,18 @@ header {
   align-items: center;
 }
 header h1 { margin: 0; font-size: 18px; }
+.header-actions { display: flex; gap: 8px; align-items: center; }
+.submit-pred-btn {
+  background: #2563eb;
+  border: 1px solid #3b82f6;
+  border-radius: 6px;
+  color: #fff;
+  padding: 5px 14px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+}
+.submit-pred-btn:hover { background: #1d4ed8; }
 .feedback-btn {
   background: #1e222d;
   border: 1px solid #2a2e39;
@@ -51,6 +63,10 @@ header h1 { margin: 0; font-size: 18px; }
   cursor: pointer;
 }
 .feedback-form .submit-btn:disabled { opacity: 0.6; cursor: default; }
+.hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.error-inline { color: #f87171; font-size: 13px; margin: 0; }
+.submit-success { display: flex; flex-direction: column; gap: 12px; }
+.submit-success p { margin: 0; }
 
 .toolbar {
   display: flex;
