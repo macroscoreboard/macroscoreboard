@@ -7,11 +7,17 @@ export default function SubmitPredictionModal({ onClose, assets, commentators, d
   const [quote, setQuote] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
   const [commentator, setCommentator] = useState('');
+  const [newCommentatorInfo, setNewCommentatorInfo] = useState('');
   const [asset, setAsset] = useState(defaultAsset || '');
   const [notes, setNotes] = useState('');
   const [website, setWebsite] = useState(''); // honeypot
   const [state, setState] = useState('idle'); // idle | sending | sent | error
   const [errorMsg, setErrorMsg] = useState('');
+
+  const trimmedCommentator = commentator.trim();
+  const isNewCommentator =
+    trimmedCommentator.length > 0 &&
+    !commentators.some((c) => c.name.toLowerCase() === trimmedCommentator.toLowerCase());
 
   const submit = async (e) => {
     e.preventDefault();
@@ -22,6 +28,14 @@ export default function SubmitPredictionModal({ onClose, assets, commentators, d
     }
     setState('sending');
     setErrorMsg('');
+    const combinedNotes = [
+      isNewCommentator && newCommentatorInfo.trim()
+        ? `New commentator info: ${newCommentatorInfo.trim()}`
+        : '',
+      notes.trim(),
+    ]
+      .filter(Boolean)
+      .join(' | ');
     try {
       const r = await fetch(SUBMIT_ENDPOINT, {
         method: 'POST',
@@ -31,7 +45,7 @@ export default function SubmitPredictionModal({ onClose, assets, commentators, d
           source_url: sourceUrl,
           commentator,
           asset,
-          notes,
+          notes: combinedNotes,
           website,
         }),
       });
@@ -52,6 +66,7 @@ export default function SubmitPredictionModal({ onClose, assets, commentators, d
     setQuote('');
     setSourceUrl('');
     setCommentator('');
+    setNewCommentatorInfo('');
     setNotes('');
     setErrorMsg('');
     setState('idle');
@@ -94,13 +109,13 @@ export default function SubmitPredictionModal({ onClose, assets, commentators, d
               />
             </label>
             <label>
-              Commentator (optional)
+              Commentator (pick existing or type a new name)
               <input
                 type="text"
                 list="commentator-list"
                 value={commentator}
                 onChange={(e) => setCommentator(e.target.value)}
-                placeholder="e.g. Peter Schiff"
+                placeholder="e.g. Peter Schiff or any new commentator"
               />
               <datalist id="commentator-list">
                 {commentators.map((c) => (
@@ -108,6 +123,17 @@ export default function SubmitPredictionModal({ onClose, assets, commentators, d
                 ))}
               </datalist>
             </label>
+            {isNewCommentator && (
+              <label>
+                New commentator handle / affiliation (optional)
+                <input
+                  type="text"
+                  value={newCommentatorInfo}
+                  onChange={(e) => setNewCommentatorInfo(e.target.value)}
+                  placeholder="e.g. @handle, Firm"
+                />
+              </label>
+            )}
             <label>
               Asset (optional)
               <select value={asset} onChange={(e) => setAsset(e.target.value)}>
